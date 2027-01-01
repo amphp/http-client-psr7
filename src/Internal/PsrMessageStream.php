@@ -14,6 +14,8 @@ final class PsrMessageStream implements StreamInterface
 {
     private string $buffer = '';
 
+    private int $offset = 0;
+
     private bool $isEof = false;
 
     private int $position = 0;
@@ -31,6 +33,7 @@ final class PsrMessageStream implements StreamInterface
     {
         $this->source->close();
         $this->buffer = '';
+        $this->offset = 0;
         $this->isEof = true;
     }
 
@@ -48,6 +51,10 @@ final class PsrMessageStream implements StreamInterface
     {
         $buffer = $this->buffer;
         $this->buffer = '';
+        if ($this->offset !== 0) {
+            $buffer = \substr($buffer, $this->offset);
+            $this->offset = 0;
+        }
 
         try {
             return $buffer . buffer($this->source);
@@ -88,12 +95,29 @@ final class PsrMessageStream implements StreamInterface
             throw new \RuntimeException("Stream is closed");
         }
 
+        if ($this->offset !== 0 && ($length < 0 || $length > \strlen($this->buffer) - $this->offset)) {
+            $this->buffer = \substr($this->buffer, $this->offset);
+            $this->offset = 0;
+        }
+
         while (!$this->isEof && \strlen($this->buffer) < $length) {
             $this->buffer .= $this->readFromStream();
         }
 
-        $data = \substr($this->buffer, 0, $length);
-        $this->buffer = \substr($this->buffer, $length);
+        if ($this->offset === 0 && $length >= \strlen($this->buffer)) {
+            $data = $this->buffer;
+            $this->buffer = '';
+        } else {
+            $data = \substr($this->buffer, $this->offset, $length);
+            $this->offset += \strlen($data);
+
+            // Compact only after consuming half the buffer to bound the cost of repeated small reads.
+            if ($this->offset * 2 >= \strlen($this->buffer)) {
+                $this->buffer = \substr($this->buffer, $this->offset);
+                $this->offset = 0;
+            }
+        }
+
         $this->position += \strlen($data);
 
         return $data;
