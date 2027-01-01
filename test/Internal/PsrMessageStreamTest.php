@@ -97,6 +97,31 @@ class PsrMessageStreamTest extends TestCase
 
     }
 
+    public function testPartialReadsAcrossChunks(): void
+    {
+        $stream = new PsrMessageStream(new ReadableIterableStream(['abcdefgh', 'ijklmn']));
+
+        self::assertSame('a', $stream->read(1));
+        self::assertSame('', $stream->read(0));
+        self::assertSame('bc', $stream->read(2));
+        self::assertSame('defghij', $stream->read(7));
+        self::assertSame(10, $stream->tell());
+        self::assertSame('klmn', $stream->read(8));
+        self::assertTrue($stream->eof());
+        self::assertSame(14, $stream->tell());
+    }
+
+    public function testGetContentsAfterPartialReads(): void
+    {
+        $stream = new PsrMessageStream(new ReadableIterableStream(['abcdefgh', 'ijkl']));
+
+        self::assertSame('ab', $stream->read(2));
+        self::assertSame('cd', $stream->read(2));
+        self::assertSame('e', $stream->read(1));
+        self::assertSame('fghijkl', $stream->getContents());
+        self::assertSame('', $stream->getContents());
+    }
+
     public function testRewindThrowsException(): void
     {
         $inputStream = new ReadableBuffer('a');
